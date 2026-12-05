@@ -1,1 +1,39 @@
 ceci est une fuchier txt de qualité
+
+Pour vérifier si vous utilisez des algorithmes post-quantiques (PQC), recherchez la présence d'échanges de clés hybrides comme X25519MLKEM768 (ou ML-KEM) et de signatures ML-DSA dans vos négociations TLS 1.3, vos certificats et vos services cloud. [1] (https://techcommunity.microsoft.com/blog/post-quantum-crypto-tech-blog/windows-tls-1-3-and-post-quantum-crypto-faq/4556389), [2] (https://apidog.com/fr/blog/is-your-api-post-quantum-ready/)
+
+1. Vérifier le trafic réseau et les points de terminaison (TLS 1.3)
+
+La cryptographie post-quantique en réseau repose presque toujours sur TLS 1.3 avec des groupes hybrides (combinant une courbe elliptique classique et l'algorithme ML-KEM standardisé par le NIST). [1] (https://techcommunity.microsoft.com/blog/post-quantum-crypto-tech-blog/azure-front-door-now-supports-post-quantum-resilient-hybrid-tls-1-3/4571081), [2] (https://apidog.com/fr/blog/is-your-api-post-quantum-ready/)
+• Via OpenSSL (version 3.5 ou supérieure) : Lancez une connexion de test vers vos serveurs ou API pour voir le groupe négocié :bash
+openssl s_client -connect votre-domaine.com:443 -groups X25519MLKEM768
+Utilisez le code avec précaution.
+Si la connexion réussit et affiche Peer Temp Key: X25519MLKEM768 (ou MLKEM), le point de terminaison est protégé. S'il échoue avec une erreur de handshake, le serveur n'utilise que de la cryptographie classique. [1] (https://apidog.com/fr/blog/is-your-api-post-quantum-ready/), [2] (https://medium.com/@msbj/how-to-check-whether-any-website-uses-post-quantum-tls-in-under-five-minutes-5e987ac41a58)
+• Via le navigateur (DevTools) : Ouvrez un site hébergé sur votre infrastructure dans Chrome ou Edge, ouvrez les outils de développement (F12), allez dans l'onglet Sécurité (Security) et regardez le champ Key exchange (Échange de clés). Il indiquera X25519MLKEM768 si le PQC est actif. [1] (https://medium.com/@msbj/how-to-check-whether-any-website-uses-post-quantum-tls-in-under-five-minutes-5e987ac41a58)
+• Via une capture réseau (Wireshark) : Inspectez les paquets Client Hello et Server Hello d'une session TLS 1.3. Dans l'extension supported_groups ou key_share, recherchez les identifiants liés à ML-KEM (comme X25519MLKEM768 ou SecP256r1MLKEM768). [1] (https://www.certkit.io/tools/post-quantum-tls-checker)
+• Scanners externes : Pour vos services exposés sur Internet, vous pouvez utiliser des outils comme le testeur PQC de Wiz ou le radar post-quantique de Cloudflare. [1] (https://www.wiz.io/fr-fr/pqc-tester), [2] (https://radar.cloudflare.com/post-quantum)
+
+2. Auditer votre environnement Azure
+
+Dans Azure, la prise en charge dépend du point de terminaison où s'arrête le chiffrement TLS :
+• Azure Front Door : C'est le principal point d'entrée Azure qui prend en charge nativement les échanges de clés hybrides post-quantiques TLS 1.3 (X25519MLKEM768) entre les clients et le réseau périphérique Microsoft. Vérifiez vos profils Front Door et assurez-vous que TLS 1.3 est imposé.
+• Application Gateway / Load Balancer / API Management : Vérifiez la version de TLS configurée (TLS 1.2 ne supporte pas le PQC) et les suites de chiffrement autorisées sur vos politiques TLS personnalisées. Si vous utilisez des politiques par défaut anciennes, le trafic reste purement classique (ECDHE/RSA).
+• Azure Key Vault et Managed HSM : Les clés natives historiques dans Key Vault sont encore majoritairement classiques (RSA et courbes elliptiques EC). Vérifiez le type de clés stockées : si vous ne voyez que RSA, RSA-HSM, EC ou EC-HSM, vos certificats et signatures applicatives ne sont pas encore post-quantiques.
+• VPN Gateway / ExpressRoute : Les tunnels IPsec/IKEv2 classiques reposent encore sur Diffie-Hellman (DH) ou ECDH. Sauf configuration spécifique de tunnels hybrides récents sur vos équipements pare-feu virtuels (NVA comme Fortinet, Palo Alto ou Cisco), vos tunnels site-à-site sont classiques. [1] (https://www.conceptualise.de/en/blog/azure-key-vault-post-quantum-migration), [2] (https://techcommunity.microsoft.com/blog/post-quantum-crypto-tech-blog/azure-front-door-now-supports-post-quantum-resilient-hybrid-tls-1-3/4571081), [3] (https://apidog.com/fr/blog/is-your-api-post-quantum-ready/), [4] (https://medium.com/@msbj/how-to-check-whether-any-website-uses-post-quantum-tls-in-under-five-minutes-5e987ac41a58), [5] (https://www.upwind.io/blog/nsas-quantum-findings-and-your-cloud-what-to-fix-first), [6] (https://postq.dev/azure-key-vault-post-quantum)
+
+3. Vérifier vos serveurs Windows et Linux (VMs & Hybride)
+
+• Windows Server 2025 / Windows 11 : Microsoft intègre ML-KEM et ML-DSA dans sa bibliothèque SymCrypt et Schannel, mais les groupes post-quantiques TLS sont désactivés par défaut sur Windows Server 2025. Vérifiez en PowerShell quels groupes TLS sont actifs sur vos serveurs :powershell
+Get-TlsCipherSuite
+# Ou vérifiez la configuration des courbes/groupes Schannel dans le registre :
+Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Cryptography\Configuration\Local\SSL\00010002"
+Utilisez le code avec précaution.
+(Note : Si le mode FIPS hérité est activé par GPO, Windows bloque les groupes ML-KEM.)
+• Active Directory Certificate Services (AD CS) : Si vous gérez une PKI interne sous Windows Server 2025 (avec les mises à jour de mai 2026 ou ultérieures), vérifiez les modèles de certificats et les algorithmes de votre autorité de certification pour voir si ML-DSA est utilisé à la place de RSA ou ECDSA.
+• VMs Linux : Vérifiez la version d'OpenSSL (openssl version). Sans OpenSSL 3.5+ (ou une version récente de Go 1.24+ / Rustls), vos serveurs web (Nginx, Apache) et vos clients sortants n'utilisent pas de cryptographie post-quantique. [1] (https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/post-quantum-cryptography-overview), [2] (https://www.encryptionconsulting.com/microsoft-pqc-roadmap-windows-11-windows-server-2025/), [3] (https://postquantum.com/security-pqc/windows-post-quantum-tls/), [4] (https://apidog.com/fr/blog/is-your-api-post-quantum-ready/), [5] (https://medium.com/@msbj/how-to-check-whether-any-website-uses-post-quantum-tls-in-under-five-minutes-5e987ac41a58)
+Pour que je puisse vous donner les commandes exactes de vérification ou d'activation, précisez-moi :
+• Services Azure exposés (Front Door, Application Gateway, App Service, VPN)
+• Systèmes d'exploitation de vos serveurs et pare-feu virtuels (Windows Server, distributions Linux, NVA)
+
+
+https://share.google/aimode/Kedk5j01tTsnSmkOz
